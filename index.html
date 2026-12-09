@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor Criminal & Ambiental - DataJud CNJ</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f9; color: #1e293b; margin: 0; padding: 20px; }
+  .header { background: #0B132B; color: #fff; padding: 20px 25px; border-radius: 8px; margin-bottom: 20px; border-left: 5px solid #C5A059; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .header h1 { margin: 0 0 5px 0; font-size: 22px; }
+  .header p { margin: 0; color: #cbd5e1; font-size: 14px; }
+  .update-tag { background: rgba(255,255,255,0.1); padding: 6px 12px; border-radius: 6px; font-size: 12px; color: #C5A059; font-weight: 600; }
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 20px; }
+  .filters label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 4px; }
+  .filters input, .filters select { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px; box-sizing: border-box; }
+  .stats { margin-bottom: 15px; font-size: 14px; font-weight: 600; color: #334155; }
+  .badge { padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 700; display: inline-block; margin-bottom: 3px; }
+  .badge-novo { background: #dcfce7; color: #166534; }
+  .badge-sent { background: #fef3c7; color: #92400e; }
+  .table-wrap { overflow-x: auto; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { background: #0B132B; color: #fff; text-align: left; padding: 12px; font-weight: 600; }
+  td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  tr:hover { background: #f8fafc; }
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <h1>Monitor Criminal & Ambiental — DataJud (CNJ)</h1>
+    <p>Inquéritos, Flagrantes, Medidas Cautelares, ANPPs, Ações Penais e Sentenças</p>
+  </div>
+  <div class="update-tag" id="lastUpdate">Carregando base...</div>
+</div>
+
+<div class="filters">
+  <div><label>Tribunal</label><select id="fTribunal"><option value="">Todos</option></select></div>
+  <div><label>Classe Processual</label><select id="fClasse"><option value="">Todas</option></select></div>
+  <div><label>Tipo de Evento</label><select id="fEvento"><option value="">Todos</option><option value="Novo Processo / Procedimento">Novos Processos / Procedimentos</option><option value="Sentença / Decisão">Sentenças / Decisões</option></select></div>
+  <div><label>Data Inicial</label><input type="date" id="fDataIni"></div>
+  <div><label>Data Final</label><input type="date" id="fDataFim"></div>
+  <div><label>Busca Livre</label><input type="text" id="fBusca" placeholder="NPU, Órgão, Assunto..."></div>
+</div>
+
+<div class="stats" id="stats"></div>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>Tribunal</th>
+        <th>NPU</th>
+        <th>Classe (TPU)</th>
+        <th>Evento</th>
+        <th>Órgão Julgador</th>
+        <th>Assuntos</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<script>
+let dados = [];
+const selTrib = document.getElementById('fTribunal');
+const selClasse = document.getElementById('fClasse');
+
+async function iniciar() {
+  try {
+    const resp = await fetch('dados.json?v=' + Date.now());
+    const json = await resp.json();
+    dados = json.registros || [];
+    document.getElementById('lastUpdate').innerText = 'Atualizado em: ' + (json.atualizado_em || '-');
+
+    [...new Set(dados.map(d => d.tribunal))].sort().forEach(t => selTrib.innerHTML += `<option value="${t}">${t}</option>`);
+    [...new Set(dados.map(d => `${d.classe_cod} - ${d.classe_nome}`))].sort().forEach(c => selClasse.innerHTML += `<option value="${c}">${c}</option>`);
+    render();
+  } catch (e) {
+    document.getElementById('lastUpdate').innerText = 'Aguardando primeira execução do coletor.';
+  }
+}
+
+function render() {
+  const t = selTrib.value;
+  const c = selClasse.value;
+  const e = document.getElementById('fEvento').value;
+  const di = document.getElementById('fDataIni').value;
+  const df = document.getElementById('fDataFim').value;
+  const b = document.getElementById('fBusca').value.toLowerCase();
+
+  const filtrados = dados.filter(d => {
+    const classeStr = `${d.classe_cod} - ${d.classe_nome}`;
+    return (!t || d.tribunal === t) &&
+           (!c || classeStr === c) &&
+           (!e || d.evento === e) &&
+           (!di || d.data >= di) &&
+           (!df || d.data <= df) &&
+           (!b || JSON.stringify(d).toLowerCase().includes(b));
+  }).sort((a, b) => b.data.localeCompare(a.data));
+
+  document.getElementById('stats').innerText = `Exibindo ${filtrados.length} registros`;
+  document.getElementById('tbody').innerHTML = filtrados.map(d => `
+    <tr>
+      <td><strong>${d.data}</strong></td>
+      <td>${d.tribunal} (${d.grau})</td>
+      <td style="font-family:monospace;">${d.npu}</td>
+      <td><strong>${d.classe_cod}</strong> - ${d.classe_nome}</td>
+      <td><span class="badge ${d.evento.includes('Novo') ? 'badge-novo' : 'badge-sent'}">${d.evento}</span><br><small>${d.detalhe}</small></td>
+      <td>${d.orgao}</td>
+      <td>${d.assuntos}</td>
+    </tr>
+  `).join('');
+}
+
+document.querySelectorAll('select, input').forEach(el => el.addEventListener('input', render));
+iniciar();
+</script>
+</body>
+</html>
